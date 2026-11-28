@@ -23,6 +23,7 @@ jobs:
         run: |
           dotnet restore backend/src/FujitNotes.Api/FujitNotes.Api.csproj
           dotnet build backend/src/FujitNotes.Api/FujitNotes.Api.csproj --no-restore
+          dotnet publish backend/src/FujitNotes.Api/FujitNotes.Api.csproj -c Release -o /tmp/fujit-api-release
 
       - name: Test domain and application
         run: |
