@@ -33,6 +33,7 @@ jobs:
         env:
           ASPNETCORE_ENVIRONMENT: Production
           ConnectionStrings__DefaultConnection: "Host=127.0.0.1;Port=5433;Database=fujitnotes_test;Username=ci;Password=ci"
+          Media__StoragePath: /tmp/fujit-notes-media-ci
           AdminAuth__Username: ci-admin
           AdminAuth__PasswordHash: "AQAAAAIAAYagAAAAEAABAgMEBQYHCAkKCwwNDg+ocSpXodqqXBvJqQNmsWmV7tAMQ5otjLO/da5AGbLbJA=="
         run: |
