@@ -1,0 +1,42 @@
+name: Production Compose preflight
+
+on:
+  pull_request:
+    paths:
+      - "compose.prod.yaml"
+      - "production.env.example"
+      - ".github/workflows/production-compose.yml"
+  workflow_dispatch:
+
+jobs:
+  validate-compose:
+    runs-on: ubuntu-latest
+    timeout-minutes: 8
+    env:
+      FUJITNOTES_PROD_DB_PASSWORD: ci-test-only
+      FUJITNOTES_ADMIN_USERNAME: ci-admin
+      FUJITNOTES_ADMIN_PASSWORD_HASH: ci-not-real-hash
+    steps:
+      - uses: actions/checkout@v4
+      - name: Validate production Compose configuration
+        run: docker compose -f compose.prod.yaml config --quiet
+      - name: Verify private ports, credentials and persistent volumes
+        run: |
+          docker compose -f compose.prod.yaml config --format json | python3 -c '
+          import json, sys
+          c = json.load(sys.stdin)
+          api = c["services"]["api"]
+          web = c["services"]["web"]
+          db = c["services"]["db"]
+          assert api["environment"]["AdminAuth__Username"] == "ci-admin"
+          assert api["environment"]["AdminAuth__PasswordHash"] == "ci-not-real-hash"
+          assert api["environment"]["DataProtection__KeysPath"] == "/app/keys"
+          assert api["environment"]["Media__StoragePath"] == "/app/media"
+          mounts = {v["target"] for v in api["volumes"]}
+          assert "/app/keys" in mounts and "/app/media" in mounts
+          assert not api.get("ports") and not db.get("ports")
+          ports = web["ports"]
+          assert len(ports) == 1 and ports[0]["host_ip"] == "127.0.0.1"
+          assert ports[0]["published"] == "3001"
+          print("Production Compose preflight passed")
+          '
