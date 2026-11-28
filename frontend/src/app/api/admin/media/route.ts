@@ -13,7 +13,7 @@ function error(message: string, status: number) {
 export async function POST(request: NextRequest) {
   const origin = request.headers.get("origin");
 
-  if (!origin || origin !== request.nextUrl.origin) {
+  if (!origin || origin !== (process.env.FUJIT_NOTES_PUBLIC_ORIGIN ?? request.nextUrl.origin)) {
     return error("許可されていないリクエストです。", 403);
   }
 
