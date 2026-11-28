@@ -43,6 +43,23 @@ builder.Services.AddScoped<ArchiveArticleUseCase>();
 builder.Services.AddScoped<GetPublishedArticlesUseCase>();
 builder.Services.AddScoped<GetPublishedArticleUseCase>();
 
+// Persist ASP.NET Core Data Protection keys across container recreations.
+// The production Compose configuration supplies a persistent writable volume.
+var dataProtectionPath = builder.Configuration["DataProtection:KeysPath"];
+if (!string.IsNullOrWhiteSpace(dataProtectionPath))
+{
+    if (!Path.IsPathFullyQualified(dataProtectionPath))
+    {
+        throw new InvalidOperationException(
+            "DataProtection:KeysPath must be an absolute path.");
+    }
+
+    Directory.CreateDirectory(dataProtectionPath);
+    builder.Services.AddDataProtection()
+        .SetApplicationName("FujitNotes")
+        .PersistKeysToFileSystem(new DirectoryInfo(dataProtectionPath));
+}
+
 // Cookie認証
 builder.Services
     .AddAuthentication(
