@@ -32,6 +32,14 @@ def call(path, method="GET", payload=None, headers=None):
     except urllib.error.HTTPError as e:
         return e.code, e.read(), e.headers
 
+def public_api(path):
+    req = urllib.request.Request("http://127.0.0.1:5050" + path)
+    try:
+        with urllib.request.urlopen(req, timeout=20) as res:
+            return res.status, res.read(), res.headers
+    except urllib.error.HTTPError as e:
+        return e.code, e.read(), e.headers
+
 def assert_status(expected, result, label):
     code, data, _ = result
     assert code == expected, f"{label}: expected {expected}, got {code}: {data[:400]!r}"
@@ -83,11 +91,13 @@ draft = json.loads(assert_status(201, call("/api/admin/articles","POST",article_
 article_id = draft["id"]
 assert_status(200, call("/api/admin/articles/" + article_id), "read draft")
 assert_status(200, call("/api/admin/articles"), "list drafts")
-assert_status(404, call("/articles/" + article_id), "draft not public")
+assert_status(404, public_api("/api/public/articles/" + article_id), "draft not public")
 assert_status(204, call("/api/admin/articles/" + article_id + "/publish", "POST"), "publish")
-assert_status(200, call("/articles/" + article_id), "public article")
+assert_status(200, public_api("/api/public/articles/" + article_id), "published API")
+published_html = assert_status(200, call("/articles/" + article_id), "public article page")
+assert b"CI fullstack draft" in published_html, "published page missing article title"
 assert_status(204, call("/api/admin/articles/" + article_id + "/archive", "POST"), "archive")
-assert_status(404, call("/articles/" + article_id), "archived not public")
+assert_status(404, public_api("/api/public/articles/" + article_id), "archived not public")
 assert_status(204, call("/api/admin/auth/logout", "POST"), "logout")
 ci_cookie = None
 assert_status(401, call("/api/admin/auth/me"), "session invalidated")
