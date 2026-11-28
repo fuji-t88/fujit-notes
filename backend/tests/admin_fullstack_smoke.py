@@ -83,11 +83,11 @@ draft = json.loads(assert_status(201, call("/api/admin/articles","POST",article_
 article_id = draft["id"]
 assert_status(200, call("/api/admin/articles/" + article_id), "read draft")
 assert_status(200, call("/api/admin/articles"), "list drafts")
-assert_status(404, call("/api/public/articles/" + article_id), "draft not public")
+assert_status(404, call("/articles/" + article_id), "draft not public")
 assert_status(204, call("/api/admin/articles/" + article_id + "/publish", "POST"), "publish")
-assert_status(200, call("/api/public/articles/" + article_id), "public article")
+assert_status(200, call("/articles/" + article_id), "public article")
 assert_status(204, call("/api/admin/articles/" + article_id + "/archive", "POST"), "archive")
-assert_status(404, call("/api/public/articles/" + article_id), "archived not public")
+assert_status(404, call("/articles/" + article_id), "archived not public")
 assert_status(204, call("/api/admin/auth/logout", "POST"), "logout")
 ci_cookie = None
 assert_status(401, call("/api/admin/auth/me"), "session invalidated")
