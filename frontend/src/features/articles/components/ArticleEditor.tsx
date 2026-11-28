@@ -152,6 +152,10 @@ export default function ArticleEditor({
   ];
 
   function togglePreview() {
+    if (!editor) {
+      return;
+    }
+
     const nextPreview = !preview;
     editor.setEditable(!nextPreview);
     setPreview(nextPreview);
