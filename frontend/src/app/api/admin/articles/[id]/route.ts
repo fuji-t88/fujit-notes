@@ -182,7 +182,7 @@ export async function PUT(
 
   const origin = request.headers.get("origin");
 
-  if (!origin || origin !== request.nextUrl.origin) {
+  if (!origin || origin !== (process.env.FUJIT_NOTES_PUBLIC_ORIGIN ?? request.nextUrl.origin)) {
     return errorResponse("不正なリクエストです。", 403);
   }
 
