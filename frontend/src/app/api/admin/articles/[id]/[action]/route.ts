@@ -86,7 +86,7 @@ export async function POST(
   // 別サイトからのCookie付き操作を防ぐ
   const origin = request.headers.get("origin");
 
-  if (!origin || origin !== request.nextUrl.origin) {
+  if (!origin || origin !== (process.env.FUJIT_NOTES_PUBLIC_ORIGIN ?? request.nextUrl.origin)) {
     return errorResponse("不正なリクエストです。", 403);
   }
 
