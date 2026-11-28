@@ -1,0 +1,66 @@
+name: Article image integration
+
+on:
+  pull_request:
+    paths:
+      - "backend/**"
+      - ".github/workflows/article-image-integration.yml"
+  workflow_dispatch:
+
+jobs:
+  image-integration:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    services:
+      postgres:
+        image: postgres:17-alpine
+        env:
+          POSTGRES_DB: fujitnotes_test
+          POSTGRES_USER: ci
+          POSTGRES_PASSWORD: ci-only
+        ports:
+          - 5433:5432
+        options: >-
+          --health-cmd "pg_isready -U ci -d fujitnotes_test"
+          --health-interval 5s
+          --health-timeout 5s
+          --health-retries 12
+
+    env:
+      ASPNETCORE_ENVIRONMENT: Production
+      ConnectionStrings__DefaultConnection: "Host=127.0.0.1;Port=5433;Database=fujitnotes_test;Username=ci;Password=ci-only"
+      Media__StoragePath: /tmp/fujit-notes-image-integration
+      AdminAuth__Username: ci-admin
+      AdminAuth__PasswordHash: "AQAAAAIAAYagAAAAEAABAgMEBQYHCAkKCwwNDg+ocSpXodqqXBvJqQNmsWmV7tAMQ5otjLO/da5AGbLbJA=="
+
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-dotnet@v4
+        with:
+          dotnet-version: '10.0.x'
+      - name: Restore projects
+        run: dotnet restore backend/src/FujitNotes.Api/FujitNotes.Api.csproj
+      - name: Create database schema
+        run: |
+          dotnet tool install --global dotnet-ef --version '10.0.*'
+          dotnet ef database update --project backend/src/FujitNotes.Infrastructure/FujitNotes.Infrastructure.csproj --startup-project backend/src/FujitNotes.Api/FujitNotes.Api.csproj
+      - name: Start test API and exercise image lifecycle
+        run: |
+          dotnet run --project backend/src/FujitNotes.Api/FujitNotes.Api.csproj --no-launch-profile --urls http://127.0.0.1:5050 > /tmp/fujit-image-api.log 2>&1 &
+          api_pid=$!
+          trap 'kill "$api_pid" 2>/dev/null || true; cat /tmp/fujit-image-api.log' EXIT
+          python3 - <<'PY'
+          import time
+          import urllib.request
+          import urllib.error
+
+          for _ in range(40):
+              try:
+                  urllib.request.urlopen("http://127.0.0.1:5050/api/public/articles", timeout=2)
+                  break
+              except Exception:
+                  time.sleep(1)
+          else:
+              raise RuntimeError("API startup timed out")
+          PY
+          python3 backend/tests/article_image_smoke.py
