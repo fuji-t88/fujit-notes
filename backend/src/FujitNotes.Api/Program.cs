@@ -5,6 +5,7 @@ using FujitNotes.Application.Articles.UseCases;
 using FujitNotes.Infrastructure.Articles.Repositories;
 using FujitNotes.Infrastructure.Persistence;
 using Microsoft.AspNetCore.Authentication.Cookies;
+using Microsoft.AspNetCore.DataProtection;
 using Microsoft.AspNetCore.RateLimiting;
 using Microsoft.EntityFrameworkCore;
 
