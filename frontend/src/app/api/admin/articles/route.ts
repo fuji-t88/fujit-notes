@@ -148,7 +148,7 @@ export async function POST(request: NextRequest) {
   // 別オリジンからの変更要求を拒否
   const origin = request.headers.get("origin");
 
-  if (!origin || origin !== request.nextUrl.origin) {
+  if (!origin || origin !== (process.env.FUJIT_NOTES_PUBLIC_ORIGIN ?? request.nextUrl.origin)) {
     return jsonError(
       "許可されていないリクエストです。",
       403,
