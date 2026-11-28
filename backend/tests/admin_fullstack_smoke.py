@@ -12,9 +12,14 @@ BASE = os.environ.get("E2E_BASE", "http://127.0.0.1:3000")
 ORIGIN = BASE
 jar = http.cookiejar.CookieJar()
 client = urllib.request.build_opener(urllib.request.HTTPCookieProcessor(jar))
+# CI uses plain HTTP, whereas production cookies have Secure=true.
+# Send the received cookie explicitly in this isolated HTTP-only test.
+ci_cookie = None
 
 def call(path, method="GET", payload=None, headers=None):
     headers = dict(headers or {})
+    if ci_cookie and "Cookie" not in headers:
+        headers["Cookie"] = ci_cookie
     if payload is not None and not isinstance(payload, bytes):
         payload = json.dumps(payload).encode()
         headers["Content-Type"] = "application/json"
@@ -49,8 +54,12 @@ assert_status(403, call("/api/admin/auth/login", "POST",
     {"Origin":"https://malicious.example"}), "reject foreign origin")
 assert_status(401, call("/api/admin/auth/login", "POST",
     {"username":"ci-admin","password":"incorrect"}), "reject bad password")
-assert_status(200, call("/api/admin/auth/login", "POST",
-    {"username":"ci-admin","password":"ci-only-auth-smoke-password"}), "login")
+login_result = call("/api/admin/auth/login", "POST",
+    {"username":"ci-admin","password":"ci-only-auth-smoke-password"})
+assert_status(200, login_result, "login")
+set_cookie = login_result[2].get("Set-Cookie")
+assert set_cookie and "FujitNotes.Admin=" in set_cookie, "missing auth cookie"
+ci_cookie = set_cookie.split(";", 1)[0]
 assert_status(200, call("/api/admin/auth/me"), "authenticated session")
 
 # Valid tiny PNG for actual media processing.
@@ -80,5 +89,6 @@ assert_status(200, call("/api/public/articles/" + article_id), "public article")
 assert_status(204, call("/api/admin/articles/" + article_id + "/archive", "POST"), "archive")
 assert_status(404, call("/api/public/articles/" + article_id), "archived not public")
 assert_status(204, call("/api/admin/auth/logout", "POST"), "logout")
+ci_cookie = None
 assert_status(401, call("/api/admin/auth/me"), "session invalidated")
 print("PASS: full stack login, CSRF origin, media, draft, publish, archive, logout")
