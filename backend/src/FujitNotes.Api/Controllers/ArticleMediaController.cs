@@ -157,9 +157,10 @@ public sealed class ArticleMediaController : ControllerBase
             return "png";
         }
 
-        if (span.Length >= 4 &&
+        if (span.Length >= 8 &&
             span[0] == 0xff && span[1] == 0xd8 &&
-            span[^2] == 0xff && span[^1] == 0xd9)
+            span[^2] == 0xff && span[^1] == 0xd9 &&
+            HasValidJpegDimensions(span))
         {
             return "jpg";
         }
@@ -177,6 +178,70 @@ public sealed class ArticleMediaController : ControllerBase
         }
 
         return null;
+    }
+
+    private static bool HasValidJpegDimensions(ReadOnlySpan<byte> data)
+    {
+        var offset = 2;
+        while (offset + 4 < data.Length)
+        {
+            if (data[offset] != 0xff)
+            {
+                return false;
+            }
+
+            while (offset < data.Length && data[offset] == 0xff)
+            {
+                offset++;
+            }
+
+            if (offset >= data.Length)
+            {
+                return false;
+            }
+
+            var marker = data[offset++];
+            if (marker == 0xda) // Start of scan
+            {
+                return false; // A usable SOF marker must precede SOS.
+            }
+
+            if (marker is 0xd8 or 0xd9 or >= 0xd0 and <= 0xd7)
+            {
+                continue;
+            }
+
+            if (offset + 2 > data.Length)
+            {
+                return false;
+            }
+
+            var length = BinaryPrimitives.ReadUInt16BigEndian(data.Slice(offset, 2));
+            if (length < 2 || offset + length > data.Length)
+            {
+                return false;
+            }
+
+            if (marker is 0xc0 or 0xc1 or 0xc2 or 0xc3 or
+                0xc5 or 0xc6 or 0xc7 or 0xc9 or 0xca or
+                0xcb or 0xcd or 0xce or 0xcf)
+            {
+                if (length < 7)
+                {
+                    return false;
+                }
+
+                var height = BinaryPrimitives.ReadUInt16BigEndian(
+                    data.Slice(offset + 3, 2));
+                var width = BinaryPrimitives.ReadUInt16BigEndian(
+                    data.Slice(offset + 5, 2));
+                return ValidDimensions(width, height);
+            }
+
+            offset += length;
+        }
+
+        return false;
     }
 
     private static bool ValidDimensions(uint width, uint height) =>
