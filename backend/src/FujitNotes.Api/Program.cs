@@ -116,6 +116,18 @@ if (!app.Environment.IsDevelopment())
                 "/api/public/articles",
                 StringComparison.OrdinalIgnoreCase);
 
+        var isPublicMediaRead =
+            HttpMethods.IsGet(context.Request.Method)
+            && context.Request.Path.StartsWithSegments(
+                "/api/public/media",
+                StringComparison.OrdinalIgnoreCase);
+
+        var isAdminMediaUpload =
+            HttpMethods.IsPost(context.Request.Method)
+            && context.Request.Path.Equals(
+                "/api/admin/media",
+                StringComparison.OrdinalIgnoreCase);
+
         var isAdminAuthentication =
             context.Request.Path.StartsWithSegments(
                 "/api/admin/auth",
@@ -127,6 +139,8 @@ if (!app.Environment.IsDevelopment())
                 StringComparison.OrdinalIgnoreCase);
 
         if (!isPublicArticleRead
+            && !isPublicMediaRead
+            && !isAdminMediaUpload
             && !isAdminAuthentication
             && !isAuthenticatedArticleApi)
         {

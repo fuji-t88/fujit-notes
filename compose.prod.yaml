@@ -30,7 +30,10 @@ services:
       ASPNETCORE_ENVIRONMENT: Production
       DOTNET_ENVIRONMENT: Production
       ASPNETCORE_URLS: http://0.0.0.0:8080
+      Media__StoragePath: /app/media
       ConnectionStrings__DefaultConnection: "Host=db;Port=5432;Database=fujitnotes;Username=fujitnotes;Password=${FUJITNOTES_PROD_DB_PASSWORD:?Production DB password is required}"
+    volumes:
+      - article-media-data:/app/media
     depends_on:
       db:
         condition: service_healthy
@@ -55,6 +58,7 @@ services:
 
 volumes:
   prod-postgres-data:
+  article-media-data:
 
 networks:
   data:

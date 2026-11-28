@@ -27,6 +27,8 @@ ENV ASPNETCORE_URLS=http://0.0.0.0:8080
 
 COPY --from=build /app/publish ./
 
+RUN mkdir -p /app/media && chown -R app:app /app/media
+
 USER app
 
 EXPOSE 8080

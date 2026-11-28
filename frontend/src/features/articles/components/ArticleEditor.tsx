@@ -1,6 +1,7 @@
 "use client";
 
-import { useState } from "react";
+import { useRef, useState, type ChangeEvent } from "react";
+import { ArticleImageNode } from "./ArticleImageNode";
 import { EditorContent, useEditor, useEditorState } from "@tiptap/react";
 import StarterKit from "@tiptap/starter-kit";
 
@@ -14,9 +15,12 @@ export default function ArticleEditor({
   onChange,
 }: ArticleEditorProps) {
   const [preview, setPreview] = useState(false);
+  const [uploading, setUploading] = useState(false);
+  const [uploadMessage, setUploadMessage] = useState("");
+  const fileInputRef = useRef<HTMLInputElement>(null);
 
   const editor = useEditor({
-    extensions: [StarterKit],
+    extensions: [StarterKit, ArticleImageNode],
     content: initialContent,
     immediatelyRender: false,
     editorProps: {
@@ -41,7 +45,9 @@ export default function ArticleEditor({
           "[&_pre]:p-4 " +
           "[&_pre]:text-gray-100 " +
           "[&_code]:font-mono " +
-          "[&_hr]:my-6 [&_hr]:border-gray-300",
+          "[&_hr]:my-6 [&_hr]:border-gray-300 " +
+          "[&_img]:my-4 [&_img]:max-w-full [&_img]:h-auto " +
+          "[&_img]:rounded-lg",
       },
     },
     onUpdate: ({ editor }) => {
@@ -161,6 +167,68 @@ export default function ArticleEditor({
     setPreview(nextPreview);
   }
 
+  async function uploadImage(event: ChangeEvent<HTMLInputElement>) {
+    const file = event.target.files?.[0];
+    event.target.value = "";
+
+    if (!file || !editor || uploading) {
+      return;
+    }
+
+    if (
+      file.size === 0 ||
+      file.size > 5 * 1024 * 1024 ||
+      !["image/jpeg", "image/png", "image/webp"].includes(file.type)
+    ) {
+      setUploadMessage("JPEG・PNG・WebP形式、5MB以下の画像を選択してください。");
+      return;
+    }
+
+    const formData = new FormData();
+    formData.append("file", file);
+    setUploading(true);
+    setUploadMessage("");
+
+    try {
+      const response = await fetch("/api/admin/media", {
+        method: "POST",
+        credentials: "same-origin",
+        body: formData,
+      });
+
+      if (!response.ok) {
+        setUploadMessage(
+          response.status === 401
+            ? "ログインが必要です。再ログインしてください。"
+            : `画像をアップロードできませんでした。（HTTP ${response.status}）`,
+        );
+        return;
+      }
+
+      const data: unknown = await response.json();
+      if (
+        typeof data !== "object" ||
+        data === null ||
+        !("url" in data) ||
+        typeof data.url !== "string" ||
+        !/^\/api\/public\/media\/[a-f0-9]{32}\.(?:jpg|png|webp)$/.test(data.url)
+      ) {
+        setUploadMessage("アップロード結果が不正です。");
+        return;
+      }
+
+      editor.chain().focus().insertContent({
+        type: "articleImage",
+        attrs: { src: data.url, alt: file.name.slice(0, 120) },
+      }).run();
+      setUploadMessage("画像を挿入しました。");
+    } catch {
+      setUploadMessage("画像の通信に失敗しました。");
+    } finally {
+      setUploading(false);
+    }
+  }
+
   return (
     <div className="overflow-hidden rounded-xl border border-gray-300 bg-white">
       <div className="flex flex-wrap items-center justify-between gap-2 border-b border-gray-200 bg-gray-50 p-3">
@@ -176,6 +244,35 @@ export default function ArticleEditor({
           {preview ? "編集に戻る" : "プレビュー"}
         </button>
       </div>
+
+      {!preview && (
+        <div className="border-b border-gray-200 bg-gray-50 px-3 py-2">
+          <input
+            ref={fileInputRef}
+            type="file"
+            accept="image/jpeg,image/png,image/webp"
+            className="hidden"
+            aria-label="記事画像を選択"
+            onChange={(event) => { void uploadImage(event); }}
+          />
+          <button
+            type="button"
+            disabled={uploading}
+            onClick={() => fileInputRef.current?.click()}
+            className="rounded-md border border-orange-400 bg-white px-3 py-2 text-sm font-semibold text-orange-700 hover:bg-orange-50 disabled:opacity-40"
+          >
+            {uploading ? "画像アップロード中..." : "画像を挿入"}
+          </button>
+          <span className="ml-3 text-xs text-gray-500">
+            JPEG・PNG・WebP、最大5MB。画像URLは公開されます。
+          </span>
+          {uploadMessage && (
+            <p role="status" className="mt-2 text-sm text-gray-700">
+              {uploadMessage}
+            </p>
+          )}
+        </div>
+      )}
 
       {!preview && (
         <div
