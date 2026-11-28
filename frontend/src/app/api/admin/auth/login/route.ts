@@ -5,7 +5,12 @@ export async function POST(request: NextRequest) {
   // ブラウザからの同一オリジン要求のみ許可
   const origin = request.headers.get("origin");
 
-  if (!origin || origin !== request.nextUrl.origin) {
+  // In production, Next.js runs behind Caddy and may see an internal HTTP origin.
+  // Compare against the explicitly configured public HTTPS origin instead.
+  const expectedOrigin =
+    process.env.FUJIT_NOTES_PUBLIC_ORIGIN ?? request.nextUrl.origin;
+
+  if (!origin || origin !== expectedOrigin) {
     return NextResponse.json(
       { message: "許可されていないリクエストです。" },
       { status: 403 },

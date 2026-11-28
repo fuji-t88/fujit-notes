@@ -53,6 +53,7 @@ services:
     environment:
       NODE_ENV: production
       FUJIT_NOTES_API_BASE_URL: http://api:8080
+      FUJIT_NOTES_PUBLIC_ORIGIN: https://fujitblog.com
     ports:
       - "127.0.0.1:3001:3000"
     depends_on:
