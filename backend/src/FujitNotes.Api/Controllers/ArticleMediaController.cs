@@ -1,7 +1,12 @@
-using System.Buffers.Binary;
 using System.Text.RegularExpressions;
 using Microsoft.AspNetCore.Authorization;
 using Microsoft.AspNetCore.Mvc;
+using SixLabors.ImageSharp;
+using SixLabors.ImageSharp.Formats;
+using SixLabors.ImageSharp.Formats.Jpeg;
+using SixLabors.ImageSharp.Formats.Png;
+using SixLabors.ImageSharp.Formats.Webp;
+using SixLabors.ImageSharp.Processing;
 
 namespace FujitNotes.Api.Controllers;
 
@@ -15,6 +20,7 @@ public sealed class ArticleMediaController : ControllerBase
 {
     private const long MaxImageBytes = 5 * 1024 * 1024;
     private const int MaxDimension = 12000;
+    private const long MaxPixels = 40_000_000;
     private readonly IWebHostEnvironment _environment;
     private readonly IConfiguration _configuration;
 
@@ -62,14 +68,77 @@ public sealed class ArticleMediaController : ControllerBase
             return BadRequest(new { message = "画像を読み取れませんでした。" });
         }
 
-        var extension = DetectImageExtension(bytes);
-        if (extension is null)
+        // Verify the complete image and write a fresh encoding, not the
+        // uploaded bytes. This strips metadata and embedded extra content.
+        string extension;
+        byte[] encoded;
+        try
         {
-            return BadRequest(new { message = "JPEG・PNG・WebP画像のみ対応しています。" });
+            var format = Image.DetectFormat(bytes);
+            extension = format.Name.ToUpperInvariant() switch
+            {
+                "JPEG" => "jpg",
+                "PNG" => "png",
+                "WEBP" => "webp",
+                _ => string.Empty
+            };
+
+            if (extension.Length == 0)
+            {
+                return BadRequest(new { message = "JPEG・PNG・WebP画像のみ対応しています。" });
+            }
+
+            var info = Image.Identify(bytes);
+            if (info is null || info.Width is < 1 or > MaxDimension ||
+                info.Height is < 1 or > MaxDimension ||
+                (long)info.Width * info.Height > MaxPixels)
+            {
+                return BadRequest(new { message = "画像の縦横サイズが大きすぎます。" });
+            }
+
+            using var image = Image.Load(bytes);
+            if (image.Frames.Count != 1)
+            {
+                return BadRequest(new { message = "アニメーション画像には対応していません。" });
+            }
+
+            image.Mutate(context => context.AutoOrient());
+            image.Metadata.ExifProfile = null;
+            image.Metadata.IccProfile = null;
+            image.Metadata.IptcProfile = null;
+            image.Metadata.XmpProfile = null;
+            image.Metadata.CicpProfile = null;
+
+            IImageEncoder encoder = extension switch
+            {
+                "jpg" => new JpegEncoder { Quality = 85, SkipMetadata = true },
+                "png" => new PngEncoder { SkipMetadata = true },
+                _ => new WebpEncoder { Quality = 85, SkipMetadata = true }
+            };
+
+            await using var cleanStream = new MemoryStream();
+            await image.SaveAsync(cleanStream, encoder, cancellationToken);
+            if (cleanStream.Length == 0 || cleanStream.Length > MaxImageBytes)
+            {
+                return BadRequest(new { message = "画像変換後の容量が5MBを超えました。" });
+            }
+
+            encoded = cleanStream.ToArray();
+        }
+        catch (UnknownImageFormatException)
+        {
+            return BadRequest(new { message = "画像形式が不正です。" });
+        }
+        catch (InvalidImageContentException)
+        {
+            return BadRequest(new { message = "画像が破損しているか不正な形式です。" });
+        }
+        catch (NotSupportedException)
+        {
+            return BadRequest(new { message = "この画像は処理できません。" });
         }
 
         Directory.CreateDirectory(directory);
-
         var filename = $"{Guid.NewGuid():N}.{extension}";
         var destination = Path.Combine(directory, filename);
 
@@ -78,11 +147,14 @@ public sealed class ArticleMediaController : ControllerBase
             await using var output = new FileStream(
                 destination, FileMode.CreateNew, FileAccess.Write,
                 FileShare.None, 81920, useAsync: true);
-            await output.WriteAsync(bytes, cancellationToken);
+            await output.WriteAsync(encoded, cancellationToken);
         }
         catch
         {
-            System.IO.File.Delete(destination);
+            if (System.IO.File.Exists(destination))
+            {
+                System.IO.File.Delete(destination);
+            }
             throw;
         }
 
@@ -139,113 +211,4 @@ public sealed class ArticleMediaController : ControllerBase
             : null;
     }
 
-    // Lightweight format/size checks; a future hardening step should decode
-    // and re-encode images to strip metadata and reject malformed payloads.
-    private static string? DetectImageExtension(byte[] bytes)
-    {
-        var span = bytes.AsSpan();
-        if (span.Length >= 33 &&
-            span[..8].SequenceEqual(new byte[]
-                { 137, 80, 78, 71, 13, 10, 26, 10 }) &&
-            span.Slice(12, 4).SequenceEqual("IHDR"u8) &&
-            BinaryPrimitives.ReadUInt32BigEndian(span.Slice(8, 4)) == 13 &&
-            ValidDimensions(
-                BinaryPrimitives.ReadUInt32BigEndian(span.Slice(16, 4)),
-                BinaryPrimitives.ReadUInt32BigEndian(span.Slice(20, 4))) &&
-            span[^8..].SequenceEqual(new byte[] { 73, 69, 78, 68, 174, 66, 96, 130 }))
-        {
-            return "png";
-        }
-
-        if (span.Length >= 8 &&
-            span[0] == 0xff && span[1] == 0xd8 &&
-            span[^2] == 0xff && span[^1] == 0xd9 &&
-            HasValidJpegDimensions(span))
-        {
-            return "jpg";
-        }
-
-        if (span.Length >= 30 &&
-            span.Slice(0, 4).SequenceEqual("RIFF"u8) &&
-            span.Slice(8, 4).SequenceEqual("WEBP"u8) &&
-            BinaryPrimitives.ReadUInt32LittleEndian(span.Slice(4, 4)) ==
-                (uint)(span.Length - 8) &&
-            (span.Slice(12, 4).SequenceEqual("VP8 "u8) ||
-             span.Slice(12, 4).SequenceEqual("VP8L"u8) ||
-             span.Slice(12, 4).SequenceEqual("VP8X"u8)))
-        {
-            return "webp";
-        }
-
-        return null;
-    }
-
-    private static bool HasValidJpegDimensions(ReadOnlySpan<byte> data)
-    {
-        var offset = 2;
-        while (offset + 4 < data.Length)
-        {
-            if (data[offset] != 0xff)
-            {
-                return false;
-            }
-
-            while (offset < data.Length && data[offset] == 0xff)
-            {
-                offset++;
-            }
-
-            if (offset >= data.Length)
-            {
-                return false;
-            }
-
-            var marker = data[offset++];
-            if (marker == 0xda) // Start of scan
-            {
-                return false; // A usable SOF marker must precede SOS.
-            }
-
-            if (marker is 0xd8 or 0xd9 or >= 0xd0 and <= 0xd7)
-            {
-                continue;
-            }
-
-            if (offset + 2 > data.Length)
-            {
-                return false;
-            }
-
-            var length = BinaryPrimitives.ReadUInt16BigEndian(data.Slice(offset, 2));
-            if (length < 2 || offset + length > data.Length)
-            {
-                return false;
-            }
-
-            if (marker is 0xc0 or 0xc1 or 0xc2 or 0xc3 or
-                0xc5 or 0xc6 or 0xc7 or 0xc9 or 0xca or
-                0xcb or 0xcd or 0xce or 0xcf)
-            {
-                if (length < 7)
-                {
-                    return false;
-                }
-
-                var height = BinaryPrimitives.ReadUInt16BigEndian(
-                    data.Slice(offset + 3, 2));
-                var width = BinaryPrimitives.ReadUInt16BigEndian(
-                    data.Slice(offset + 5, 2));
-                return ValidDimensions(width, height);
-            }
-
-            offset += length;
-        }
-
-        return false;
-    }
-
-    private static bool ValidDimensions(uint width, uint height) =>
-        width is > 0 and <= MaxDimension &&
-        height is > 0 and <= MaxDimension &&
-        (ulong)width * height <= 40_000_000;
 }
