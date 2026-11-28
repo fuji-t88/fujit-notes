@@ -49,6 +49,7 @@ jobs:
           cache-dependency-path: frontend/package-lock.json
       - name: Create isolated test database
         run: |
+          dotnet restore backend/src/FujitNotes.Api/FujitNotes.Api.csproj
           dotnet tool install --global dotnet-ef --version '10.0.*'
           dotnet ef database update --project backend/src/FujitNotes.Infrastructure/FujitNotes.Infrastructure.csproj --startup-project backend/src/FujitNotes.Api/FujitNotes.Api.csproj
       - name: Build frontend and backend
