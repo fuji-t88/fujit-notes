@@ -18,7 +18,6 @@ interface ArticlePageProps {
 }
 
 // 表示を許可するHTMLの要素と属性を限定する。
-// 画像はアップロード機能の実装後に追加する。
 const ALLOWED_TAGS = [
   "p",
   "br",
@@ -36,6 +35,7 @@ const ALLOWED_TAGS = [
   "code",
   "hr",
   "a",
+  "img",
 ];
 
 function sanitizeArticleHtml(html: string): string {
@@ -44,6 +44,7 @@ function sanitizeArticleHtml(html: string): string {
 
     allowedAttributes: {
       a: ["href", "title"],
+      img: ["src", "alt", "loading", "decoding"],
     },
 
     allowedSchemes: [
@@ -55,6 +56,13 @@ function sanitizeArticleHtml(html: string): string {
     allowedSchemesAppliedToAttributes: [
       "href",
     ],
+
+    // 生成された画像URL以外を拒否する。
+    exclusiveFilter: (frame) =>
+      frame.tag === "img" &&
+      !/^\/api\/public\/media\/[a-f0-9]{32}\.(?:jpg|png|webp)$/.test(
+        frame.attribs.src ?? "",
+      ),
 
     // scriptなどのタグ内の文字も破棄する。
     nonTextTags: [
@@ -172,6 +180,8 @@ async function ArticleContent({
               "[&_pre]:rounded-lg [&_pre]:bg-gray-900 " +
               "[&_pre]:p-4 [&_pre]:text-gray-100 " +
               "[&_code]:font-mono " +
+              "[&_img]:my-6 [&_img]:max-w-full " +
+              "[&_img]:h-auto [&_img]:rounded-xl " +
               "[&_a]:text-orange-600 [&_a]:underline"
             }
             dangerouslySetInnerHTML={{
