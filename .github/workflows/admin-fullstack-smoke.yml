@@ -1,0 +1,68 @@
+name: Admin full-stack smoke
+
+on:
+  pull_request:
+    paths:
+      - "frontend/**"
+      - "backend/**"
+      - "backend/tests/admin_fullstack_smoke.py"
+      - ".github/workflows/admin-fullstack-smoke.yml"
+  workflow_dispatch:
+
+jobs:
+  fullstack:
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    services:
+      postgres:
+        image: postgres:17-alpine
+        env:
+          POSTGRES_DB: fujitnotes_test
+          POSTGRES_USER: ci
+          POSTGRES_PASSWORD: ci-only
+        ports:
+          - 5433:5432
+        options: >-
+          --health-cmd "pg_isready -U ci -d fujitnotes_test"
+          --health-interval 5s
+          --health-timeout 5s
+          --health-retries 12
+    env:
+      ASPNETCORE_ENVIRONMENT: Production
+      ConnectionStrings__DefaultConnection: "Host=127.0.0.1;Port=5433;Database=fujitnotes_test;Username=ci;Password=ci-only"
+      Media__StoragePath: /tmp/fujit-fullstack-media
+      DataProtection__KeysPath: /tmp/fujit-fullstack-keys
+      AdminAuth__Username: ci-admin
+      AdminAuth__PasswordHash: "AQAAAAIAAYagAAAAEAABAgMEBQYHCAkKCwwNDg+ocSpXodqqXBvJqQNmsWmV7tAMQ5otjLO/da5AGbLbJA=="
+      FUJIT_NOTES_API_BASE_URL: http://127.0.0.1:5050
+      FUJIT_NOTES_PUBLIC_ORIGIN: http://127.0.0.1:3000
+      E2E_BASE: http://127.0.0.1:3000
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-dotnet@v4
+        with:
+          dotnet-version: '10.0.x'
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+          cache: npm
+          cache-dependency-path: frontend/package-lock.json
+      - name: Create isolated test database
+        run: |
+          dotnet restore backend/src/FujitNotes.Api/FujitNotes.Api.csproj
+          dotnet tool install --global dotnet-ef --version '10.0.*'
+          dotnet ef database update --project backend/src/FujitNotes.Infrastructure/FujitNotes.Infrastructure.csproj --startup-project backend/src/FujitNotes.Api/FujitNotes.Api.csproj
+      - name: Build frontend and backend
+        run: |
+          dotnet publish backend/src/FujitNotes.Api/FujitNotes.Api.csproj -c Release -o /tmp/fujit-api-e2e
+          cd frontend
+          npm ci
+          npm run build
+      - name: Start API and Next.js and test authenticated lifecycle
+        run: |
+          dotnet /tmp/fujit-api-e2e/FujitNotes.Api.dll --urls http://127.0.0.1:5050 > /tmp/fujit-e2e-api.log 2>&1 &
+          api_pid=$!
+          (cd frontend && npm run start -- --hostname 127.0.0.1 --port 3000) > /tmp/fujit-e2e-next.log 2>&1 &
+          web_pid=$!
+          trap 'kill "$api_pid" "$web_pid" 2>/dev/null || true; tail -n 40 /tmp/fujit-e2e-api.log; tail -n 40 /tmp/fujit-e2e-next.log' EXIT
+          python3 backend/tests/admin_fullstack_smoke.py
