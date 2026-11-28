@@ -1,12 +1,7 @@
 using System.Text.RegularExpressions;
 using Microsoft.AspNetCore.Authorization;
 using Microsoft.AspNetCore.Mvc;
-using SixLabors.ImageSharp;
-using SixLabors.ImageSharp.Formats;
-using SixLabors.ImageSharp.Formats.Jpeg;
-using SixLabors.ImageSharp.Formats.Png;
-using SixLabors.ImageSharp.Formats.Webp;
-using SixLabors.ImageSharp.Processing;
+using SkiaSharp;
 
 namespace FujitNotes.Api.Controllers;
 
@@ -68,18 +63,22 @@ public sealed class ArticleMediaController : ControllerBase
             return BadRequest(new { message = "画像を読み取れませんでした。" });
         }
 
-        // Verify the complete image and write a fresh encoding, not the
-        // uploaded bytes. This strips metadata and embedded extra content.
+        // Decode and re-encode, never persist the original bytes or metadata.
         string extension;
         byte[] encoded;
-        try
+        using (var inputStream = new SKMemoryStream(bytes))
+        using (var codec = SKCodec.Create(inputStream))
         {
-            var format = Image.DetectFormat(bytes);
-            extension = format.Name.ToUpperInvariant() switch
+            if (codec is null)
             {
-                "JPEG" => "jpg",
-                "PNG" => "png",
-                "WEBP" => "webp",
+                return BadRequest(new { message = "画像を読み取れませんでした。" });
+            }
+
+            extension = codec.EncodedFormat switch
+            {
+                SKEncodedImageFormat.Jpeg => "jpg",
+                SKEncodedImageFormat.Png => "png",
+                SKEncodedImageFormat.Webp => "webp",
                 _ => string.Empty
             };
 
@@ -88,54 +87,38 @@ public sealed class ArticleMediaController : ControllerBase
                 return BadRequest(new { message = "JPEG・PNG・WebP画像のみ対応しています。" });
             }
 
-            var info = Image.Identify(bytes);
-            if (info is null || info.Width is < 1 or > MaxDimension ||
-                info.Height is < 1 or > MaxDimension ||
-                (long)info.Width * info.Height > MaxPixels)
+            var width = codec.Info.Width;
+            var height = codec.Info.Height;
+            if (width < 1 || width > MaxDimension ||
+                height < 1 || height > MaxDimension ||
+                (long)width * height > MaxPixels ||
+                codec.FrameCount > 1)
             {
-                return BadRequest(new { message = "画像の縦横サイズが大きすぎます。" });
+                return BadRequest(new { message = "画像のサイズまたはフレーム数が不正です。" });
             }
 
-            using var image = Image.Load(bytes);
-            if (image.Frames.Count != 1)
+            using var bitmap = SKBitmap.Decode(bytes);
+            if (bitmap is null)
             {
-                return BadRequest(new { message = "アニメーション画像には対応していません。" });
+                return BadRequest(new { message = "画像データが破損しています。" });
             }
 
-            image.Mutate(context => context.AutoOrient());
-            image.Metadata.ExifProfile = null;
-            image.Metadata.IccProfile = null;
-            image.Metadata.IptcProfile = null;
-            image.Metadata.XmpProfile = null;
-            image.Metadata.CicpProfile = null;
-
-            IImageEncoder encoder = extension switch
+            using var image = SKImage.FromBitmap(bitmap);
+            var imageFormat = extension switch
             {
-                "jpg" => new JpegEncoder { Quality = 85, SkipMetadata = true },
-                "png" => new PngEncoder { SkipMetadata = true },
-                _ => new WebpEncoder { Quality = 85, SkipMetadata = true }
+                "jpg" => SKEncodedImageFormat.Jpeg,
+                "png" => SKEncodedImageFormat.Png,
+                _ => SKEncodedImageFormat.Webp
             };
 
-            await using var cleanStream = new MemoryStream();
-            await image.SaveAsync(cleanStream, encoder, cancellationToken);
-            if (cleanStream.Length == 0 || cleanStream.Length > MaxImageBytes)
+            using var cleanData = image.Encode(imageFormat, 85);
+            if (cleanData is null || cleanData.Size == 0 ||
+                cleanData.Size > MaxImageBytes)
             {
-                return BadRequest(new { message = "画像変換後の容量が5MBを超えました。" });
+                return BadRequest(new { message = "変換後の画像容量が5MBを超えています。" });
             }
 
-            encoded = cleanStream.ToArray();
-        }
-        catch (UnknownImageFormatException)
-        {
-            return BadRequest(new { message = "画像形式が不正です。" });
-        }
-        catch (InvalidImageContentException)
-        {
-            return BadRequest(new { message = "画像が破損しているか不正な形式です。" });
-        }
-        catch (NotSupportedException)
-        {
-            return BadRequest(new { message = "この画像は処理できません。" });
+            encoded = cleanData.ToArray();
         }
 
         Directory.CreateDirectory(directory);
