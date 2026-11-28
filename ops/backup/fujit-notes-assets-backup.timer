@@ -1,0 +1,10 @@
+[Unit]
+Description=Daily Fujit Notes media and authentication keys backup
+
+[Timer]
+OnCalendar=*-*-* 03:10:00
+Persistent=true
+Unit=fujit-notes-assets-backup.service
+
+[Install]
+WantedBy=timers.target

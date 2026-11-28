@@ -1,0 +1,11 @@
+[Unit]
+Description=Fujit Notes media and Data Protection keys backup
+Wants=docker.service
+After=docker.service
+ConditionPathExists=/usr/local/sbin/fujit-notes-assets-backup.sh
+
+[Service]
+Type=oneshot
+User=root
+Group=root
+ExecStart=/usr/local/sbin/fujit-notes-assets-backup.sh
