@@ -211,7 +211,7 @@ export default function ArticleEditor({
         data === null ||
         !("url" in data) ||
         typeof data.url !== "string" ||
-        !/^\\/api\\/public\\/media\\/[a-f0-9]{32}\\.(?:jpg|png|webp)$/.test(data.url)
+        !/^\/api\/public\/media\/[a-f0-9]{32}\.(?:jpg|png|webp)$/.test(data.url)
       ) {
         setUploadMessage("アップロード結果が不正です。");
         return;
